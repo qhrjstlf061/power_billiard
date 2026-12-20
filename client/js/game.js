@@ -319,6 +319,10 @@ const Game = {
     // 밑판 윗면도 y=0이라 정확히 같은 평면이 되면 z-파이팅으로 초록 위에 갈색이 비친다 →
     // 펠트만 아주 살짝(3mm 상당) 띄워 분리. 물리는 2D라 영향 없음
     felt.position.y = 0.006;
+    // 낮은 각도(FPV 등)·먼 거리에선 3mm로도 깊이 정밀도가 모자라 다시 섞임 → 깊이 우선권 추가
+    felt.material.polygonOffset = true;
+    felt.material.polygonOffsetFactor = -2;
+    felt.material.polygonOffsetUnits = -4;
     felt.receiveShadow = true;
     this.tableGroup.add(felt);
 
