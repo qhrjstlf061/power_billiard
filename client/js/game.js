@@ -1,50 +1,5 @@
 "use strict";
 /* =========================================================
-   물리 유틸 — index.html(운동량 시뮬레이션)에서 이식
-   ========================================================= */
-const Engine = {
-  // 반발계수 e를 포함한 일반화 1D 충돌 공식 (e=1: 완전탄성)
-  collide1D(m1, v1, m2, v2, e = 1) {
-    const v1p = ((m1 - e * m2) * v1 + (1 + e) * m2 * v2) / (m1 + m2);
-    const v2p = ((m2 - e * m1) * v2 + (1 + e) * m1 * v1) / (m1 + m2);
-    return [v1p, v2p];
-  }
-};
-
-// 2D 원-원 탄성충돌: 법선 성분에만 collide1D를 적용, 접선 성분은 유지.
-// 충돌 시 접근 속도(충격 세기, 소리 볼륨용)를, 충돌이 아니면 false를 반환
-function resolve2DBallCollision(a, b) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const dist = Math.hypot(dx, dy);
-  const minDist = a.radius + b.radius;
-  if (dist === 0 || dist >= minDist) return false;
-
-  const nx = dx / dist, ny = dy / dist;
-  const tx = -ny, ty = nx;
-
-  const v1n = a.vx * nx + a.vy * ny;
-  const v1t = a.vx * tx + a.vy * ty;
-  const v2n = b.vx * nx + b.vy * ny;
-  const v2t = b.vx * tx + b.vy * ty;
-
-  if (v1n <= v2n) return false; // 서로 멀어지는 중이면 충돌 처리하지 않음
-
-  // 실제 당구공(페놀 수지)의 반발계수 ≈ 0.96: 미세한 에너지 손실
-  const [nv1n, nv2n] = Engine.collide1D(a.mass, v1n, b.mass, v2n, 0.96);
-  a.vx = nv1n * nx + v1t * tx;
-  a.vy = nv1n * ny + v1t * ty;
-  b.vx = nv2n * nx + v2t * tx;
-  b.vy = nv2n * ny + v2t * ty;
-
-  const overlap = minDist - dist;
-  a.x -= nx * overlap / 2;
-  a.y -= ny * overlap / 2;
-  b.x += nx * overlap / 2;
-  b.y += ny * overlap / 2;
-  return v1n - v2n; // 접근 속도(> 0) = 충격 세기
-}
-
-/* =========================================================
    절차적 텍스처 — index.html에서 이식/변형
    ========================================================= */
 // 4구 캐롬볼: 단색 몸통 + 작은 점 2개(굴러가는 게 보이도록, 실제 공의 마크처럼)
@@ -216,7 +171,7 @@ const Sound = {
    득점: 한 샷에서 빨간 공 2개를 모두 맞히면 +10
    파울: 노란 공을 맞히면 −5
    ========================================================= */
-const BALL_R = 0.18; // 캐롬볼(65.5mm)은 포켓볼보다 큼
+const BALL_R = Physics.BALL_R;
 
 const Game = {
   // 상태: "MENU"(시작/승리 화면) / "AIM"(조준) / "CHARGE"(힘 충전 중) / "ROLLING"(공 굴러가는 중)
@@ -236,13 +191,11 @@ const Game = {
   cueAnim: null,
   currentShot: null,    // 이번 샷에서 수구가 직접 맞힌 공 인덱스 기록
   spin: { x: 0, y: 0 }, // 당점: x=좌우(사이드), y=상하(밀어/끌어치기), 각 -0.75~0.75
-  contactTime: 0.02,    // 큐-공 접촉시간 Δt: v = F·Δt / m
+  contactTime: Physics.CONST.contactTime, // 큐-공 접촉시간 Δt: v = F·Δt / m
   forceMin: 100,
   forceMax: 800,
   chargeDuration: 1.3,  // 최소힘→최대힘 충전 시간(초)
-  frictionK: 0.28,      // 속도 비례 감속(미끄럼 성분 근사) — 빠를수록 마찰 큼
-  frictionC: 0.35,      // 굴림 저항(일정 감속) — 실제 당구는 일정 감속이 지배적
-  bounds: { left: -5.2, right: 5.2, top: -2.6, bottom: 2.6 },
+  bounds: Physics.CONST.bounds,
   balls: [],
   meshes: [],
   flash: [],
@@ -1489,17 +1442,13 @@ const Game = {
 
   /* ---------- 공 배치 (4구 초구 배치) ---------- */
   layoutBalls() {
-    const headX = -2.6; // 헤드 스팟(왼쪽 1/4 지점)
-    this.balls = [
-      // [0] 흰 수구: 헤드 스팟 옆으로 비켜서
-      { x: headX, y: 0.5, vx: 0, vy: 0, spinV: 0, spinH: 0, mass: 1, radius: BALL_R, color: 0xdcd6c6, dot: 0x9e3f39 },
-      // [1] 노란 공(상대 수구): 헤드 스팟
-      { x: headX, y: 0, vx: 0, vy: 0, spinV: 0, spinH: 0, mass: 1, radius: BALL_R, color: 0xc7a832, dot: 0x9e3f39 },
-      // [2] 빨간 공: 테이블 중앙
-      { x: 0, y: 0, vx: 0, vy: 0, spinV: 0, spinH: 0, mass: 1, radius: BALL_R, color: 0xa03a34, dot: 0xdcd6c6 },
-      // [3] 빨간 공: 풋 스팟(오른쪽 1/4 지점)
-      { x: 2.6, y: 0, vx: 0, vy: 0, spinV: 0, spinH: 0, mass: 1, radius: BALL_R, color: 0xa03a34, dot: 0xdcd6c6 }
+    const looks = [
+      { color: 0xdcd6c6, dot: 0x9e3f39 }, // [0] 흰 수구
+      { color: 0xc7a832, dot: 0x9e3f39 }, // [1] 노란 공(상대 수구)
+      { color: 0xa03a34, dot: 0xdcd6c6 }, // [2] 빨간 공
+      { color: 0xa03a34, dot: 0xdcd6c6 }  // [3] 빨간 공
     ];
+    this.balls = Physics.initialBalls().map((b, i) => Object.assign(b, looks[i]));
     this.flash = new Array(this.balls.length).fill(0);
     this.syncMeshes();
   },
@@ -1528,8 +1477,6 @@ const Game = {
       mesh.castShadow = true;
       addOutline(mesh, 1.12); // 카툰 외곽선
       mesh.position.set(b.x, b.radius, b.y);
-      mesh.userData.px = b.x;
-      mesh.userData.pz = b.y;
       this.scene.add(mesh);
       return mesh;
     });
@@ -2277,6 +2224,7 @@ const Game = {
       pullback: rest + (0.35 + speed * 0.025) * frac,
       speed,
       angle: p.angle,
+      shot: p,
       fired: false
     };
     this.state = "ROLLING";
@@ -2683,94 +2631,18 @@ const Game = {
   },
 
   /* ---------- 물리 ---------- */
-  handleWall(b) {
-    const { left, right, top, bottom } = this.bounds;
-    // 현실적인 쿠션 모델: 법선 반발계수(REST)와 접선 마찰(TAN)을 분리 적용
-    // → 반사각이 실제처럼 살짝 짧아지고(입사각보다 작아짐) 속도가 죽는다
-    const REST = 0.82, TAN = 0.95;
-    let nx = 0, nz = 0; // 반사가 일어난 쿠션의 안쪽 법선
-    if (b.x - b.radius < left) { b.x = left + b.radius; b.vx = Math.abs(b.vx) * REST; b.vy *= TAN; nx = 1; }
-    if (b.x + b.radius > right) { b.x = right - b.radius; b.vx = -Math.abs(b.vx) * REST; b.vy *= TAN; nx = -1; }
-    if (b.y - b.radius < top) { b.y = top + b.radius; b.vy = Math.abs(b.vy) * REST; b.vx *= TAN; nz = 1; }
-    if (b.y + b.radius > bottom) { b.y = bottom - b.radius; b.vy = -Math.abs(b.vy) * REST; b.vx *= TAN; nz = -1; }
-
-    if (nx !== 0 || nz !== 0) {
-      // 사이드 스핀(좌/우 당점): 쿠션 반사 순간 접선 방향 킥 → 반사각이 꺾임.
-      // 스핀 방향에 따른 접선은 ω×n 에서 유도: (nz, -nx) 방향
-      if (b.spinH) {
-        const sp = Math.hypot(b.vx, b.vy);
-        const kick = b.spinH * sp * 0.45;
-        b.vx += kick * nz;
-        b.vy += -kick * nx;
-        b.spinH *= 0.5; // 쿠션에 닿을 때마다 스핀 소모
-      }
-      Sound.cushion(Math.min(1, Math.hypot(b.vx, b.vy) / 9));
-    }
-  },
-
+  // 계산은 전부 physics.js — 여기서는 충돌마다 소리·번쩍임·판정 기록만 붙인다
   physics(dt) {
-    const balls = this.balls;
-
-    // 서브스텝: 빠른 공이 벽/공을 뚫는 터널링 방지
-    let vmax = 0;
-    balls.forEach(b => { vmax = Math.max(vmax, Math.hypot(b.vx, b.vy)); });
-    const steps = Math.min(8, Math.max(1, Math.ceil((vmax * dt) / (BALL_R * 0.5))));
-    const h = dt / steps;
-
-    for (let s = 0; s < steps; s++) {
-      balls.forEach(b => {
-        b.x += b.vx * h;
-        b.y += b.vy * h;
-
-        // 마찰: 속도 비례 감속 + 굴림 저항(일정 감속)
-        const sp = Math.hypot(b.vx, b.vy);
-        if (sp > 0) {
-          const newSp = Math.max(0, sp - (this.frictionK * sp + this.frictionC) * h);
-          const k = newSp / sp;
-          b.vx *= k;
-          b.vy *= k;
-        }
-        // 스핀 감쇠: 천과의 마찰로 회전이 점점 굴림으로 전환됨
-        if (b.spinV) b.spinV *= Math.max(0, 1 - 0.5 * h);
-        if (b.spinH) b.spinH *= Math.max(0, 1 - 0.3 * h);
-        this.handleWall(b);
-      });
-
-      // 2패스 스캔: 공이 붙어 있을 때 연쇄 충돌이 한 스텝 안에서 전파되도록
-      for (let pass = 0; pass < 2; pass++) {
-      for (let i = 0; i < balls.length; i++) {
-        for (let j = i + 1; j < balls.length; j++) {
-          // 상/하 당점 처리를 위해 수구의 충돌 직전 속도를 기억해 둠
-          const cueBall = (i === this.cueIndex || j === this.cueIndex) ? balls[this.cueIndex] : null;
-          let preVx = 0, preVy = 0, preSp = 0;
-          if (cueBall && cueBall.spinV) {
-            preVx = cueBall.vx;
-            preVy = cueBall.vy;
-            preSp = Math.hypot(preVx, preVy);
-          }
-
-          const impact = resolve2DBallCollision(balls[i], balls[j]);
-          if (impact) {
-            this.flash[i] = this.flash[j] = 0.5;
-            Sound.ballHit(Math.min(1, impact / 9)); // 세게 부딪힐수록 큰 "딱" 소리
-            // 현재 수구가 직접 맞힌 공만 판정에 기록
-            if (this.currentShot) {
-              if (i === this.cueIndex) this.currentShot.hits.add(j);
-              else if (j === this.cueIndex) this.currentShot.hits.add(i);
-            }
-            // 밀어치기/끌어치기: 충돌 직후 수구가 원래 진행 방향으로
-            // 따라가거나(상단 당점, +) 뒤로 끌려옴(하단 당점, −)
-            if (cueBall && preSp > 0.05) {
-              const boost = cueBall.spinV * preSp * 0.55;
-              cueBall.vx += (preVx / preSp) * boost;
-              cueBall.vy += (preVy / preSp) * boost;
-              cueBall.spinV *= 0.25; // 스핀 대부분이 충돌에서 소모됨
-            }
-          }
-        }
+    Physics.physicsStep(this.balls, dt, ev => {
+      if (ev.type === "cushion") {
+        Sound.cushion(Math.min(1, ev.impact / 9));
+        return;
       }
-      }
-    }
+      this.flash[ev.a] = this.flash[ev.b] = 0.5;
+      Sound.ballHit(Math.min(1, ev.impact / 9)); // 세게 부딪힐수록 큰 "딱" 소리
+      const other = Physics.cueHit(ev, this.cueIndex);
+      if (this.currentShot && other >= 0) this.currentShot.hits.add(other);
+    });
 
     for (let i = 0; i < this.flash.length; i++) {
       this.flash[i] = Math.max(0, this.flash[i] - dt);
@@ -2778,7 +2650,7 @@ const Game = {
   },
 
   allStopped() {
-    return this.balls.every(b => Math.hypot(b.vx, b.vy) < 0.025);
+    return Physics.allStopped(this.balls);
   },
 
   /* ---------- 메인 업데이트 ---------- */
@@ -2898,11 +2770,7 @@ const Game = {
           anim.fired = true;
           anim.strikeX = cue.x;
           anim.strikeZ = cue.y;
-          cue.vx = anim.speed * Math.cos(anim.angle);
-          cue.vy = anim.speed * Math.sin(anim.angle);
-          // 당점 적용: 타격 순간의 스핀이 수구에 실림
-          cue.spinV = this.spin.y;
-          cue.spinH = this.spin.x;
+          Physics.strike(cue, anim.shot); // 힘·각도·당점 → 속도와 회전
           Sound.cueHit(Math.min(1, anim.speed / 16));
           this.currentShot = { hits: new Set() }; // 이번 샷 판정 기록 시작
         }
@@ -2949,12 +2817,11 @@ const Game = {
     // N0: 고정 타임스텝(120Hz) 물리 — 같은 샷 입력이면 어떤 기기·프레임레이트에서도
     // 완전히 같은 결과 (온라인 입력 동기화의 전제). 정지 판정도 스텝 안에서 확정.
     this.physAcc = (this.physAcc || 0) + dt;
-    const PSTEP = 1 / 120;
+    const PSTEP = Physics.CONST.PSTEP;
     while (this.physAcc >= PSTEP) {
       this.physics(PSTEP);
       this.physAcc -= PSTEP;
       if (this.allStopped()) {
-        this.balls.forEach(b => { b.vx = 0; b.vy = 0; });
         this.physAcc = 0;
         break;
       }
@@ -2962,7 +2829,6 @@ const Game = {
 
     // 모든 공이 멈추면 판정 후 다음 샷 준비
     if (!this.cueAnim && this.allStopped()) {
-      this.balls.forEach(b => { b.vx = 0; b.vy = 0; });
       this.standAnim = null; // 일어서기 종료 → 다음 조준 자세로
 
       // N4: 샷 종료 좌표 동기화 — 호스트는 전송, 게스트는 대기 중이던 보정 적용
@@ -3006,16 +2872,11 @@ const Game = {
   render() {
     this.balls.forEach((b, i) => {
       const mesh = this.meshes[i];
-      const dx = b.x - mesh.userData.px;
-      const dz = b.y - mesh.userData.pz;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 1e-5) {
-        const axis = new THREE.Vector3(dz, 0, -dx).normalize();
-        mesh.rotateOnWorldAxis(axis, dist / b.radius);
-      }
+      // 실제 회전을 그대로 보여 준다 (끌어치기의 역회전, 제자리 회전 포함)
+      const axis = new THREE.Vector3(-b.wx, -b.wz, -b.wy);
+      const spin = axis.length();
+      if (spin > 0) mesh.rotateOnWorldAxis(axis.divideScalar(spin), spin * (this._dt || 0));
       mesh.position.set(b.x, b.radius, b.y);
-      mesh.userData.px = b.x;
-      mesh.userData.pz = b.y;
       mesh.material.emissiveIntensity = this.flash[i] * 1.5;
     });
 
@@ -3147,8 +3008,8 @@ const Game = {
       if (Math.hypot(b.x - p[0], b.y - p[1]) > 1e-4) corrected = true;
       b.x = p[0];
       b.y = p[1];
-      b.vx = 0;
-      b.vy = 0;
+      b.vx = b.vy = 0;
+      b.wx = b.wy = b.wz = 0; // 회전이 남으면 공이 저절로 다시 움직인다
     });
     if (corrected) console.warn("동기화 보정 적용 (턴", msg.turn, ")");
   },

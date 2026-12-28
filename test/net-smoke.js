@@ -12,7 +12,7 @@ const PORT = 3100;
 const GRACE_SEC = 2;
 const WAIT_TTL_SEC = 2;  // 테스트용 단축 (실서비스 600)
 const IDLE_TTL_SEC = 8;  // 테스트용 단축 (실서비스 1800) — 본 테스트 흐름을 방해하지 않을 만큼 길게
-const PROTOCOL_VERSION = 4;
+const PROTOCOL_VERSION = 6;
 const URL = `http://localhost:${PORT}`;
 
 const log = (s) => console.log(s);

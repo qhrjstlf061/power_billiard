@@ -209,7 +209,7 @@ function snapshot(room) {
 }
 
 /* ---------- R2: 프로토콜 방어 ---------- */
-const PROTOCOL_VERSION = 4;   // S2(샷 클록 pass) 반영 — 클라 net.js와 일치해야 함
+const PROTOCOL_VERSION = 6;   // 물리 v2 반영 (v5는 다른 작업본에서 이미 사용) — 클라 net.js와 일치해야 함
 const MAX_ROOMS = 200;        // 방 생성 폭주 방지
 
 // 메시지 스키마 검증 — 클라 게임 상수 기준 (force 100~800, spin ±0.75, 공 4개)
